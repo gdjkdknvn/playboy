@@ -1,0 +1,1975 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Pathogen: Global Collapse | 2025 终版+（交通可视化/动态天气/更多事件）</title>
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <style>
+    :root{
+      --bg:#0b0c10; --panel:rgba(31,40,51,.95);
+      --neon-red:#ff003c; --neon-blue:#45f3ff; --neon-gold:#ffd700;
+      --text:#c5c6c7;
+      --purple:#8a2be2; --green:#00ff88; --pink:#ff4dd2;
+      --gray:#888; --orange:#ff9f1a;
+    }
+    body{ margin:0; overflow:hidden; background:var(--bg); color:var(--text); font-family:'Roboto Mono', monospace; }
+    #map{ width:100vw; height:100vh; position:absolute; inset:0; z-index:0; }
+
+    .overlay{ position:absolute; inset:0; pointer-events:none; z-index:10; display:flex; flex-direction:column; }
+    .interactive{ pointer-events:auto; }
+
+    .btn{
+      background:#1f2833; border:1px solid #66fcf1; color:#66fcf1;
+      padding:8px 14px; cursor:pointer; transition:.2s; font-family:inherit; margin:2px;
+      border-radius:8px;
+    }
+    .btn:hover{ background:#66fcf1; color:#0b0c10; box-shadow:0 0 10px #66fcf1; }
+    .btn:disabled{ opacity:.5; cursor:not-allowed; border-color:#555; color:#555; }
+
+    #top-bar{
+      display:flex; justify-content:space-between; align-items:center;
+      padding:10px; background:rgba(0,0,0,.82); backdrop-filter: blur(4px);
+      pointer-events:auto; gap:12px; flex-wrap:wrap;
+    }
+    .stat-group{ display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+    .bar-wrap{ width:140px; height:8px; background:#333; border:1px solid #555; border-radius:6px; overflow:hidden; }
+    .bar-fill{ height:100%; transition: width .5s; }
+
+    #bottom-controls{ margin-top:auto; padding:15px; display:flex; justify-content:space-between; align-items:flex-end; gap:10px; }
+    #news-ticker{
+      background:#000; color:#fff; padding:6px 8px; white-space:nowrap; overflow:hidden;
+      font-size:12px; border-left:3px solid var(--neon-red); max-width:62%;
+    }
+
+    .bubble{
+      position:absolute; width:34px; height:34px; border-radius:50%;
+      display:flex; justify-content:center; align-items:center; cursor:pointer;
+      animation:pulse 1.5s infinite; z-index:100; font-weight:700; font-size:10px;
+      user-select:none;
+    }
+    .bubble-red{  background:rgba(255,0,60,.55);  border:2px solid var(--neon-red);  color:white; }
+    .bubble-gold{ background:rgba(255,215,0,.55); border:2px solid var(--neon-gold); color:black; }
+    .bubble-blue{ background:rgba(69,243,255,.55); border:2px solid var(--neon-blue); color:black; }
+    .bubble-lab{ box-shadow:0 0 12px rgba(69,243,255,.5); }
+
+    @keyframes pulse{
+      0%{ transform:scale(1); box-shadow:0 0 0 0 rgba(255,0,0,.55); }
+      70%{ transform:scale(1.12); box-shadow:0 0 0 10px rgba(255,0,0,0); }
+      100%{ transform:scale(1); }
+    }
+
+    .modal{
+      position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+      background:var(--panel); border:1px solid #444; padding:22px;
+      text-align:center; z-index:200; display:none; box-shadow:0 0 50px rgba(0,0,0,.8);
+      max-width:980px; width:92%; max-height:90vh; overflow-y:auto;
+      border-radius:14px;
+    }
+
+    .evo-grid{ display:grid; grid-template-columns:repeat(auto-fill, minmax(200px,1fr)); gap:10px; text-align:left; margin-top:14px;}
+    .evo-item{ border:1px solid #444; padding:10px; cursor:pointer; opacity:.78; font-size:12px; border-radius:12px; background:rgba(0,0,0,.18); }
+    .evo-item:hover{ border-color:var(--neon-gold); opacity:1; }
+    .evo-item.owned{ border-color:var(--neon-blue); background:rgba(69,243,255,.08); opacity:1; }
+
+    .pill{ display:inline-block; padding:2px 8px; border:1px solid #444; border-radius:999px; font-size:11px; color:#bbb; background:rgba(0,0,0,.15); }
+    .choice-row{ display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:12px; }
+    .card{
+      border:1px solid #444; background:rgba(0,0,0,.25);
+      padding:10px; text-align:left; width:280px; border-radius:12px;
+    }
+    .card b{ color:#fff; }
+    .muted{ color:#888; font-size:12px; }
+
+    .type-btn{
+      display:flex; align-items:center; justify-content:space-between;
+      width: min(560px, 92%); margin:6px auto; padding:10px 12px;
+      background:rgba(0,0,0,.25); border:1px solid #444; cursor:pointer;
+      transition:.15s; border-radius:12px;
+    }
+    .type-btn:hover{ border-color:var(--neon-gold); }
+    .type-btn.active{ border-color:var(--neon-blue); box-shadow:0 0 10px rgba(69,243,255,.25); }
+
+    .speed-chip{
+      border:1px solid #444; border-radius:10px; padding:6px 10px;
+      color:#fff; background:rgba(0,0,0,.25);
+      min-width:84px; text-align:center;
+    }
+  </style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div class="overlay">
+  <div id="top-bar">
+    <div class="stat-group">
+      <span style="color:var(--neon-gold)">🗓 <b id="ui-date">2025-01-01</b></span>
+      <span style="color:var(--neon-gold)">🧬 DNA: <b id="ui-dna">10</b></span>
+      <span style="color:var(--neon-red)">☣ 感染(累计): <b id="ui-inf">0</b></span>
+      <span style="color:#666">☠ 病毒死亡: <b id="ui-dead">0</b></span>
+      <span style="color:var(--orange)">⚔ 战争死亡: <b id="ui-wardead">0</b></span>
+      <span style="color:#9bdcff">🌍 总人口: <b id="ui-pop">0</b></span>
+      <span style="color:#a6ffcb">🧍 存活: <b id="ui-alive">0</b></span>
+      <span class="pill">地图固定</span>
+      <span class="pill" id="ui-pathogen">病原体：-</span>
+      <span class="pill" id="ui-weather">天气：-</span>
+      <button class="btn" style="padding:6px 10px" onclick="toggleTraffic()">✈ 交通可视化</button>
+    </div>
+
+    <div class="stat-group">
+      <small>解药</small>
+      <div class="bar-wrap"><div id="cure-bar" class="bar-fill" style="width:0%; background:var(--neon-blue);"></div></div>
+      <small>紧张</small>
+      <div class="bar-wrap"><div id="tension-bar" class="bar-fill" style="width:0%; background:orange;"></div></div>
+      <small>UN</small>
+      <div class="bar-wrap"><div id="un-bar" class="bar-fill" style="width:0%; background:var(--purple);"></div></div>
+      <small>WHO</small>
+      <div class="bar-wrap"><div id="who-bar" class="bar-fill" style="width:0%; background:var(--pink);"></div></div>
+      <small>科研</small>
+      <div class="bar-wrap"><div id="rn-bar" class="bar-fill" style="width:0%; background:#8bd3ff;"></div></div>
+      <small>✈</small>
+      <div class="bar-wrap"><div id="travel-bar" class="bar-fill" style="width:100%; background:var(--green);"></div></div>
+    </div>
+
+    <div class="stat-group interactive">
+      <button class="btn" onclick="setSpeed(0)">⏸</button>
+      <button class="btn" onclick="stepSpeed(-1)">⏪</button>
+      <div class="speed-chip" id="ui-speed">x1</div>
+      <button class="btn" onclick="stepSpeed(1)">⏩</button>
+    </div>
+  </div>
+
+  <div id="bottom-controls" class="interactive">
+    <div id="news-ticker">欢迎来到《Pathogen: Global Collapse》。请选择病原体类型并开始...</div>
+    <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
+      <button class="btn" onclick="openEvo()">🧬 病原体进化</button>
+      <button class="btn" onclick="location.reload()">↺ 重置</button>
+    </div>
+  </div>
+</div>
+
+<div id="main-menu" class="modal" style="display:flex; flex-direction:column;">
+  <h1 style="color:var(--neon-red); text-shadow:0 0 10px red; margin:0;">PATHOGEN: GLOBAL</h1>
+  <p style="margin:12px 0 0;">2025｜交通网络可视化｜动态天气｜事件系统｜UN/WHO/科研联盟</p>
+
+  <div style="margin:16px 0 8px; color:#aaa;">选择病原体类型（会改变基础属性与可用进化）</div>
+  <div id="type-list"></div>
+
+  <button id="start-btn" class="btn" style="font-size:1.1em; margin:14px auto 6px;" onclick="startGame()" disabled>开始模拟</button>
+  <small style="color:#666" id="menu-status">Loading World Map API...</small>
+</div>
+
+<div id="evo-menu" class="modal interactive">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <h2 style="margin:0;">进化树</h2>
+    <button class="btn" onclick="document.getElementById('evo-menu').style.display='none'">关闭</button>
+  </div>
+  <div style="margin-top:10px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
+    <div style="color:#aaa; text-align:left;">
+      当前 DNA: <span id="evo-dna" style="color:var(--neon-gold)">10</span>
+      <span style="color:#666; margin-left:10px;">只显示当前病原体可用的进化。</span>
+    </div>
+    <div id="evo-filters" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+  </div>
+  <div class="evo-grid" id="evo-list"></div>
+</div>
+
+<div id="province-menu" class="modal interactive">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <h2 style="margin:0;">省份面板</h2>
+    <button class="btn" onclick="document.getElementById('province-menu').style.display='none'">关闭</button>
+  </div>
+  <div id="prov-meta" style="margin:10px 0; color:#aaa; text-align:left;"></div>
+  <div id="prov-list" style="text-align:left; font-size:12px;"></div>
+</div>
+
+<div id="lab-menu" class="modal interactive">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <h2 style="margin:0;">科研中心节点</h2>
+    <button class="btn" onclick="closeLab()">关闭</button>
+  </div>
+  <div id="lab-meta" style="margin:10px 0; color:#aaa; text-align:left;"></div>
+
+  <div class="choice-row">
+    <div class="card">
+      <b>💥 破坏</b>
+      <div class="muted">立即打击解药推进，但会激怒 UN/WHO。</div>
+      <div class="muted" id="lab-sabotage"></div>
+      <button class="btn" style="margin-top:8px;" onclick="labAction('sabotage')">执行</button>
+    </div>
+    <div class="card">
+      <b>🕶 潜伏</b>
+      <div class="muted">渗透科研流程：持续降低研发与合作。</div>
+      <div class="muted" id="lab-infiltrate"></div>
+      <button class="btn" style="margin-top:8px;" onclick="labAction('infiltrate')">执行</button>
+    </div>
+    <div class="card">
+      <b>🧬 变异</b>
+      <div class="muted">强行变异使研发路线失效：回退更大，风险更高。</div>
+      <div class="muted" id="lab-mutate"></div>
+      <button class="btn" style="margin-top:8px;" onclick="labAction('mutate')">执行</button>
+    </div>
+  </div>
+
+  <div style="margin-top:14px; color:#666; text-align:left;">
+    提示：节点会在若干天后消失；动作通常需要 DNA。不同等级节点效果不同。
+  </div>
+</div>
+
+<div id="end-screen" class="modal">
+  <h1 id="end-title">GAME OVER</h1>
+  <p id="end-reason">...</p>
+  <button class="btn" onclick="location.reload()">再试一次</button>
+</div>
+
+<script>
+/* ======================== 全局配置 ======================== */
+const START_DATE = new Date('2025-01-01T00:00:00');
+const SPEEDS = [1,2,3,4,5];
+
+const GAME = { speed:1, day:0, timer:null, state:'MENU', mapLoaded:false };
+const PATHOGEN = { type:null };
+
+const WORLD = {
+  pop:0, infected:0, dead:0, warDead:0,
+  cure:0, tension:0,
+  un:0, who:0, rn:0,
+  travel:1.0,
+  weatherGlobal:{ tempIndex:0, stormIndex:0, event:'none' },
+  wars:[], countries:{}, lastEventDay:-999
+};
+
+const STATUS = { infiltrateDays:0, mutateDays:0 };
+
+const VIRUS = {
+  infectivity:1, severity:1, lethality:0, resilience:0, stealth:0,
+  traits:new Set()
+};
+
+let dna = 10;
+let chart;
+
+/* -------------------- 工具 -------------------- */
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const rand=(a,b)=>a+Math.random()*(b-a);
+
+function currentDateStr(){
+  const d = new Date(START_DATE.getTime() + GAME.day*24*3600*1000);
+  const y=d.getFullYear(), m=String(d.getMonth()+1).padStart(2,'0'), dd=String(d.getDate()).padStart(2,'0');
+  return `${y}-${m}-${dd}`;
+}
+function formatNum(n){
+  n=Math.floor(n);
+  if (n>=100000000) return (n/100000000).toFixed(2)+'亿';
+  if (n>=10000) return (n/10000).toFixed(1)+'万';
+  return String(n);
+}
+function addNews(text){
+  const t=document.getElementById('news-ticker');
+  t.innerText=`[${currentDateStr()}] ${text}`;
+  t.style.backgroundColor='#333';
+  setTimeout(()=>t.style.backgroundColor='#000',220);
+}
+function pickWeighted(arr, weightFn){
+  let total=0;
+  const w=arr.map(x=>{const v=Math.max(0,weightFn(x)); total+=v; return v;});
+  if (total<=0) return arr[Math.floor(Math.random()*arr.length)];
+  let r=Math.random()*total;
+  for (let i=0;i<arr.length;i++){ r-=w[i]; if (r<=0) return arr[i]; }
+  return arr[arr.length-1];
+}
+function haversine(cp1, cp2){
+  const toRad = d=>d*Math.PI/180;
+  const lon1=cp1[0], lat1=cp1[1], lon2=cp2[0], lat2=cp2[1];
+  const R=6371;
+  const dLat=toRad(lat2-lat1), dLon=toRad(lon2-lon1);
+  const a=Math.sin(dLat/2)**2 + Math.cos(toRad(lat1))*Math.cos(toRad(lat2))*Math.sin(dLon/2)**2;
+  return 2*R*Math.asin(Math.sqrt(a));
+}
+
+/* -------------------- 国家性格 -------------------- */
+const PERSONALITIES = [
+  { id:'coop', name:'合作主义', tip:'更愿意与 UN/WHO 协作，响应更快，冲突概率较低。',
+    mod:{ resp:+0.18, close:+0.10, un:+0.20, who:+0.25, war:-0.25, chaos:-0.10 } },
+  { id:'isolation', name:'孤立主义', tip:'更爱封锁，国际协作低，旅行下降但黑市流动可能增加。',
+    mod:{ resp:+0.08, close:+0.22, un:-0.18, who:-0.10, war:+0.05, chaos:+0.05 } },
+  { id:'hardline', name:'强硬派', tip:'封控强、对外强硬，战争/吞并概率上升。',
+    mod:{ resp:+0.14, close:+0.18, un:-0.10, who:-0.06, war:+0.25, chaos:+0.08 } },
+  { id:'populist', name:'民粹派', tip:'信息战更容易失控，响应起伏大，内战风险增加。',
+    mod:{ resp:-0.05, close:+0.06, un:-0.12, who:-0.10, war:+0.12, chaos:+0.20 } },
+  { id:'tech', name:'科技优先', tip:'科研贡献高，WHO/科研联盟提升快，但社会紧张也可能上升。',
+    mod:{ resp:+0.10, close:+0.06, un:+0.05, who:+0.18, war:-0.05, chaos:+0.05, rn:+0.22 } },
+  { id:'fragile', name:'脆弱国家', tip:'稳定性低，内战与崩溃更容易，边境控制弱。',
+    mod:{ resp:-0.10, close:-0.05, un:-0.05, who:-0.05, war:+0.10, chaos:+0.18 } },
+];
+
+function assignPersonality(wealth, stability){
+  const pool = PERSONALITIES.map(p=>{
+    let w=1.0;
+    if (p.id==='tech') w *= (0.6 + wealth*1.2);
+    if (p.id==='fragile') w *= (0.6 + (1-stability)*1.5);
+    if (p.id==='coop') w *= (0.7 + stability*0.9);
+    if (p.id==='hardline') w *= (0.7 + (1-stability)*0.6 + wealth*0.2);
+    if (p.id==='populist') w *= (0.7 + (1-stability)*1.0);
+    if (p.id==='isolation') w *= (0.7 + wealth*0.2 + stability*0.2);
+    return {p, w};
+  });
+  return pickWeighted(pool, x=>x.w).p;
+}
+
+/* -------------------- 病原体类型 -------------------- */
+const PATHOGEN_TYPES = [
+  { id:'virus', name:'病毒', emoji:'🦠', desc:'传播强，变异快，适合隐匿/传播线。',
+    base:{ infectivity:1.2, severity:1.0, lethality:0.00, resilience:0.2, stealth:0.2 } },
+  { id:'bacteria', name:'细菌', emoji:'🧫', desc:'抗药性成长快，适合抗性/症状线。',
+    base:{ infectivity:0.9, severity:1.1, lethality:0.00, resilience:0.6, stealth:0.1 } },
+  { id:'fungus', name:'真菌', emoji:'🍄', desc:'适应性强但起速慢，适合环境线。',
+    base:{ infectivity:0.8, severity:0.9, lethality:0.00, resilience:0.9, stealth:0.15 } },
+  { id:'parasite', name:'寄生虫', emoji:'🪱', desc:'慢性折磨，适合社会崩溃/长期渗透。',
+    base:{ infectivity:0.7, severity:1.2, lethality:0.00, resilience:0.5, stealth:0.25 } },
+];
+
+function renderTypeList(){
+  const box=document.getElementById('type-list');
+  box.innerHTML='';
+  PATHOGEN_TYPES.forEach(t=>{
+    const div=document.createElement('div');
+    div.className='type-btn'+(PATHOGEN.type===t.id?' active':'');
+    div.onclick=()=>selectPathogenType(t.id);
+    div.innerHTML=`
+      <div>
+        <div style="font-weight:700; color:#fff;">${t.emoji} ${t.name}</div>
+        <div style="color:#888; font-size:12px; margin-top:2px;">${t.desc}</div>
+      </div>
+      <div class="pill">基础差异</div>
+    `;
+    box.appendChild(div);
+  });
+}
+function selectPathogenType(typeId){
+  PATHOGEN.type=typeId;
+  const t=PATHOGEN_TYPES.find(x=>x.id===typeId);
+
+  VIRUS.traits=new Set();
+  dna=10;
+  VIRUS.infectivity = t.base.infectivity;
+  VIRUS.severity    = t.base.severity;
+  VIRUS.lethality   = t.base.lethality;
+  VIRUS.resilience  = t.base.resilience;
+  VIRUS.stealth     = t.base.stealth;
+
+  document.getElementById('start-btn').disabled=false;
+  document.getElementById('ui-pathogen').innerText=`病原体：${t.name}`;
+  renderTypeList();
+  updateUI();
+  updateEvoMenu();
+  addNews(`已选择病原体：${t.name}。点击“开始模拟”，再点地图选起始国家。`);
+}
+
+/* -------------------- 进化树 -------------------- */
+const BRANCH_LABEL = {
+  spread:'传播', stealth:'隐匿', symptom:'症状', resist:'抗性',
+  society:'社会崩溃', war:'战争操控', cure:'解药对抗'
+};
+
+const TRAITS = [
+  {id:'air', name:'空气传播', branch:'spread', cost:10, requires:[], allow:['virus','bacteria','fungus'],
+    desc:'气溶胶传播：传播提升。', effects(){ VIRUS.infectivity += 0.7; } },
+  {id:'water', name:'水源污染', branch:'spread', cost:15, requires:[], allow:['virus','bacteria','parasite'],
+    desc:'水源污染：跨境扩散更频繁。', effects(){ VIRUS.infectivity += 0.55; } },
+  {id:'urban', name:'城市适应', branch:'spread', cost:16, requires:['air'], allow:['virus','bacteria'],
+    desc:'人口密度越高传播越快。', effects(){ VIRUS.infectivity += 0.45; } },
+  {id:'trade', name:'贸易链渗透', branch:'spread', cost:22, requires:['water'], allow:['virus','bacteria','parasite'],
+    desc:'港口/物流扩散：封锁也难挡。', effects(){ VIRUS.infectivity += 0.35; VIRUS.stealth += 0.08; } },
+  {id:'spores', name:'孢子扩散', branch:'spread', cost:18, requires:[], allow:['fungus'],
+    desc:'真菌孢子飘散：环境扩散增强。', effects(){ VIRUS.infectivity += 0.5; VIRUS.resilience += 0.25; } },
+  {id:'vector', name:'媒介传播', branch:'spread', cost:18, requires:['water'], allow:['virus','parasite'],
+    desc:'蚊媒/虫媒传播：热带扩散增强。', effects(){ VIRUS.infectivity += 0.4; VIRUS.resilience += 0.15; } },
+  {id:'lockdownResist', name:'封锁抵抗', branch:'spread', cost:24, requires:['air'], allow:['virus','parasite'],
+    desc:'降低封锁对传播抑制。', effects(){ VIRUS.resilience += 0.35; } },
+
+  {id:'latent', name:'潜伏期延长', branch:'stealth', cost:18, requires:[], allow:['virus','parasite','fungus'],
+    desc:'症状延后：隐蔽扩散。', effects(){ VIRUS.stealth += 0.25; VIRUS.infectivity += 0.12; } },
+  {id:'testEvasion', name:'检测规避', branch:'stealth', cost:24, requires:['latent'], allow:['virus','bacteria'],
+    desc:'降低检出率：关注度增长更慢。', effects(){ VIRUS.stealth += 0.35; } },
+  {id:'immuneHide', name:'免疫隐匿', branch:'stealth', cost:28, requires:['latent'], allow:['virus','parasite'],
+    desc:'免疫逃逸：追踪困难，研发更慢。', effects(){ VIRUS.stealth += 0.45; } },
+  {id:'mutation', name:'快速变异', branch:'stealth', cost:34, requires:['immuneHide'], allow:['virus'],
+    desc:'变异加速：研发反复推倒重来。', effects(){ VIRUS.stealth += 0.2; VIRUS.resilience += 0.3; WORLD.cure=Math.max(0,WORLD.cure-5); addNews('变异浪潮：科研路线被迫重设，解药回退。'); } },
+
+  {id:'cough', name:'剧烈咳嗽', branch:'symptom', cost:5, requires:[], allow:['virus','bacteria'],
+    desc:'传播+，恐慌+。', effects(){ VIRUS.severity += 0.25; VIRUS.infectivity += 0.12; WORLD.tension += 0.4; } },
+  {id:'fever', name:'高烧', branch:'symptom', cost:10, requires:[], allow:['virus','bacteria','parasite'],
+    desc:'重症增多：DNA更快。', effects(){ VIRUS.severity += 0.45; } },
+  {id:'rash', name:'出血性皮疹', branch:'symptom', cost:22, requires:['fever'], allow:['virus','bacteria'],
+    desc:'关注度飙升。', effects(){ VIRUS.severity += 0.7; WORLD.tension += 2; } },
+  {id:'neuro', name:'神经侵袭', branch:'symptom', cost:30, requires:['rash'], allow:['virus','parasite'],
+    desc:'社会不稳上升。', effects(){ VIRUS.severity += 0.55; WORLD.tension += 6; } },
+  {id:'failure', name:'器官衰竭', branch:'symptom', cost:40, requires:['rash'], allow:['virus','bacteria'],
+    desc:'致死率上升。', effects(){ VIRUS.lethality += 0.04; VIRUS.severity += 0.3; } },
+  {id:'wasting', name:'消耗性病程', branch:'symptom', cost:26, requires:['fever'], allow:['parasite'],
+    desc:'长期致残：稳定度持续下降。', effects(){ VIRUS.severity += 0.6; WORLD.tension += 3; } },
+
+  {id:'cold', name:'耐寒性', branch:'resist', cost:10, requires:[], allow:['virus','bacteria','fungus'],
+    desc:'寒带传播阻力下降。', effects(){ VIRUS.resilience += 0.25; } },
+  {id:'heat', name:'耐热性', branch:'resist', cost:10, requires:[], allow:['virus','bacteria','fungus','parasite'],
+    desc:'热带传播阻力下降。', effects(){ VIRUS.resilience += 0.25; } },
+  {id:'drug', name:'抗药性', branch:'resist', cost:25, requires:[], allow:['bacteria'],
+    desc:'富裕国家研发更慢。', effects(){ VIRUS.resilience += 0.45; } },
+  {id:'biofilm', name:'生物膜防护', branch:'resist', cost:22, requires:[], allow:['bacteria'],
+    desc:'更难清除。', effects(){ VIRUS.resilience += 0.35; VIRUS.stealth += 0.1; } },
+  {id:'sporeArmor', name:'孢子耐受', branch:'resist', cost:22, requires:['spores'], allow:['fungus'],
+    desc:'清除难度上升。', effects(){ VIRUS.resilience += 0.4; } },
+
+  {id:'panic', name:'信息污染', branch:'society', cost:30, requires:[], allow:['virus','parasite'],
+    desc:'对立升级：冲突风险上升。', effects(){ WORLD.tension += 12; addNews('信息污染扩散：谣言与对立升级。'); } },
+  {id:'supply', name:'供应链崩坏', branch:'society', cost:28, requires:['panic'], allow:['virus','parasite'],
+    desc:'短缺蔓延：稳定下滑。', effects(){ WORLD.tension += 8; addNews('供应链崩坏：物资短缺蔓延。'); } },
+  {id:'chaos', name:'引发暴乱', branch:'society', cost:50, requires:['neuro'], allow:['virus','parasite'],
+    desc:'秩序崩解：国际合作瓦解。', effects(){ WORLD.tension += 30; addNews('全球恐慌：秩序崩溃，国际合作瓦解。'); } },
+
+  {id:'proxy', name:'代理人冲突', branch:'war', cost:26, requires:['panic'], allow:['virus','parasite'],
+    desc:'更容易触发地区冲突。', effects(){ WORLD.tension += 6; } },
+  {id:'coup', name:'政变催化', branch:'war', cost:36, requires:['supply'], allow:['virus','parasite'],
+    desc:'内战分裂更容易。', effects(){ WORLD.tension += 10; } },
+  {id:'annex', name:'版图重塑', branch:'war', cost:42, requires:['proxy'], allow:['virus','parasite'],
+    desc:'吞并概率上升。', effects(){ WORLD.tension += 10; } },
+
+  {id:'labSab', name:'实验室破坏', branch:'cure', cost:20, requires:['panic'], allow:['virus','parasite'],
+    desc:'解药偶发回退。', effects(){ WORLD.cure=Math.max(0,WORLD.cure-3); WORLD.tension+=1; WORLD.who=Math.max(0,WORLD.who-2); addNews('实验事故：科研协作受挫。'); } },
+  {id:'dataFog', name:'数据迷雾', branch:'cure', cost:26, requires:['testEvasion'], allow:['virus'],
+    desc:'统计失真：解药更慢。', effects(){ VIRUS.stealth += 0.2; } },
+  {id:'cureStrike', name:'科研罢工', branch:'cure', cost:35, requires:['supply'], allow:['virus','parasite'],
+    desc:'科研体系受挫。', effects(){ WORLD.tension += 6; WORLD.rn=Math.max(0,WORLD.rn-4); addNews('科研罢工：资金与物资短缺，研究停摆。'); } },
+];
+
+function traitName(id){ const t=TRAITS.find(x=>x.id===id); return t?t.name:id; }
+function requirementsMet(t){ return (!t.requires||t.requires.length===0) ? true : t.requires.every(r=>VIRUS.traits.has(r)); }
+function traitAllowed(t){ return (!t.allow || t.allow.includes(PATHOGEN.type)); }
+
+let EVO_FILTER='all';
+function initEvoFilters(){
+  const bar=document.getElementById('evo-filters');
+  const buttons=[{k:'all',label:'全部'}, ...Object.keys(BRANCH_LABEL).map(k=>({k,label:BRANCH_LABEL[k]}))];
+  bar.innerHTML=buttons.map(b=>`<button class="btn" data-k="${b.k}" style="padding:6px 10px;">${b.label}</button>`).join('');
+  bar.querySelectorAll('button').forEach(btn=>{
+    btn.onclick=()=>{ EVO_FILTER=btn.dataset.k; updateEvoMenu(); };
+  });
+}
+function openEvo(){ document.getElementById('evo-menu').style.display='block'; updateEvoMenu(); }
+function updateEvoMenu(){
+  document.getElementById('evo-dna').innerText=dna;
+  const list=document.getElementById('evo-list');
+  list.innerHTML='';
+  if (!PATHOGEN.type){
+    const hint=document.createElement('div');
+    hint.style.cssText='grid-column:1/-1;color:#888;padding:12px;border:1px dashed #444;border-radius:12px;';
+    hint.innerText='先在主菜单选择病原体类型。';
+    list.appendChild(hint);
+    return;
+  }
+  const branches=(EVO_FILTER==='all')?Object.keys(BRANCH_LABEL):[EVO_FILTER];
+  for (const br of branches){
+    const arr=TRAITS.filter(t=>t.branch===br && traitAllowed(t));
+    if (arr.length===0) continue;
+    const header=document.createElement('div');
+    header.style.cssText='grid-column:1/-1;margin-top:8px;padding:6px 0;border-bottom:1px solid #333;color:#ffd700;font-weight:bold;';
+    header.innerText=`【${BRANCH_LABEL[br]}】`;
+    list.appendChild(header);
+
+    for (const t of arr){
+      const owned=VIRUS.traits.has(t.id);
+      const locked=!owned && !requirementsMet(t);
+      const reqText=(t.requires && t.requires.length) ? `前置：${t.requires.map(traitName).join('、')}` : '前置：无';
+      const div=document.createElement('div');
+      div.className=`evo-item ${owned?'owned':''}`;
+      div.style.opacity=owned?'1':(locked?'0.45':'0.85');
+      div.innerHTML=`
+        <div style="font-weight:700;color:${owned?'var(--neon-blue)':'white'}">${t.name}</div>
+        <div style="color:#888;margin-top:4px;">${t.desc}</div>
+        <div style="color:#777;margin-top:6px;">${reqText}</div>
+        <div style="text-align:right;margin-top:6px;color:var(--neon-gold)">${owned?'已拥有':(locked?'未解锁':(t.cost+' DNA'))}</div>
+      `;
+      if (!owned && !locked) div.onclick=()=>buyTrait(t);
+      list.appendChild(div);
+    }
+  }
+}
+function buyTrait(t){
+  if (dna < t.cost) return;
+  if (!requirementsMet(t)) return;
+  dna -= t.cost;
+  VIRUS.traits.add(t.id);
+  if (typeof t.effects==='function') t.effects();
+  updateEvoMenu();
+  updateUI();
+}
+
+/* -------------------- 省份 -------------------- */
+function makeProvinces(count, pop, wealth, stability){
+  let w=Array.from({length:count},()=>0.5+Math.random());
+  const sum=w.reduce((a,b)=>a+b,0); w=w.map(x=>x/sum);
+  return w.map((frac,i)=>{
+    const pPop=Math.max(60000,Math.floor(pop*frac));
+    const pWealth=clamp(wealth+(Math.random()-0.5)*0.25,0,1);
+    const pStab=clamp(stability+(Math.random()-0.5)*0.25,0,1);
+    return { id:i, name:`省份-${i+1}`, pop:pPop, inf:0, dead:0, warDead:0, wealth:pWealth, stability:pStab, control:null };
+  });
+}
+function recomputeAggregates(){
+  for (const name in WORLD.countries){
+    const c=WORLD.countries[name];
+    let pop=0,inf=0,dead=0,warDead=0;
+    for (const p of c.provinces){ pop+=p.pop; inf+=p.inf; dead+=p.dead; warDead+=p.warDead; }
+    c.pop=pop; c.inf=inf; c.dead=dead; c.warDead=warDead;
+  }
+}
+
+/* -------------------- 交通网络 + 可视化 -------------------- */
+let SHOW_TRAFFIC = true;
+function toggleTraffic(){ SHOW_TRAFFIC = !SHOW_TRAFFIC; addNews(`交通可视化：${SHOW_TRAFFIC?'开启':'关闭'}。`); renderMap(); }
+
+const HUB_CANDIDATES = [
+  'United States','China','India','Russia','Brazil','Japan','Germany','France','United Kingdom',
+  'Canada','Australia','South Africa','Saudi Arabia','Turkey','Mexico','Indonesia','Italy','Spain',
+  'Netherlands','Singapore','United Arab Emirates','Egypt'
+];
+const HUB_WEIGHT = {
+  'United States':1.25,'China':1.15,'India':1.05,'Russia':0.95,'Brazil':0.9,'Japan':0.95,
+  'Germany':0.9,'France':0.85,'United Kingdom':0.85,'Canada':0.8,'Australia':0.8,'South Africa':0.7,
+  'Saudi Arabia':0.75,'Turkey':0.7,'Mexico':0.75,'Indonesia':0.75,'Italy':0.7,'Spain':0.7,
+  'Netherlands':0.7,'Singapore':0.75,'United Arab Emirates':0.75,'Egypt':0.65
+};
+const HUB_ROUTES = [
+  ['United States','Canada'],['United States','Mexico'],['United States','United Kingdom'],['United States','Japan'],
+  ['United Kingdom','France'],['France','Germany'],['Germany','Netherlands'],['Netherlands','United Kingdom'],
+  ['Germany','Italy'],['France','Spain'],['Spain','United Kingdom'],
+  ['China','Japan'],['China','Singapore'],['China','United Arab Emirates'],['China','Russia'],['China','India'],['China','Indonesia'],
+  ['India','United Arab Emirates'],['India','Saudi Arabia'],['India','Singapore'],
+  ['United Arab Emirates','Saudi Arabia'],['United Arab Emirates','Turkey'],['Turkey','Germany'],['Turkey','Egypt'],
+  ['Saudi Arabia','Egypt'],
+  ['Brazil','United States'],['Brazil','Spain'],
+  ['South Africa','United Arab Emirates'],['South Africa','United Kingdom'],
+  ['Australia','Singapore'],['Australia','Japan'],
+];
+
+let ACTIVE_HUBS = [];
+let ROUTE_MAP = new Map();
+function rebuildTrafficNetwork(){
+  ACTIVE_HUBS = HUB_CANDIDATES.filter(n => WORLD.countries[n]);
+  ROUTE_MAP = new Map();
+  for (const [a,b] of HUB_ROUTES){
+    if (WORLD.countries[a] && WORLD.countries[b]){
+      ROUTE_MAP.set(a+'|'+b,true);
+      ROUTE_MAP.set(b+'|'+a,true);
+    }
+  }
+}
+function hasRoute(a,b){ return ROUTE_MAP.get(a+'|'+b)===true; }
+
+// 最近传播动态线路（视觉）
+let RECENT_TRAVEL_EVENTS = []; // {from,to,ttl,heavy}
+function pushTravelViz(from,to){
+  RECENT_TRAVEL_EVENTS.push({from,to,ttl:12,heavy:hasRoute(from,to)});
+  if (RECENT_TRAVEL_EVENTS.length>20) RECENT_TRAVEL_EVENTS.shift();
+}
+function tickTravelViz(){
+  for (let i=RECENT_TRAVEL_EVENTS.length-1; i>=0; i--){
+    RECENT_TRAVEL_EVENTS[i].ttl--;
+    if (RECENT_TRAVEL_EVENTS[i].ttl<=0) RECENT_TRAVEL_EVENTS.splice(i,1);
+  }
+}
+
+/* -------------------- 动态天气（季节 + 极端事件） -------------------- */
+const WEATHER_TYPES = {
+  none:{name:'平稳', icon:'☁', travel:0, resist:0},
+  heatwave:{name:'热浪', icon:'🌡', travel:-0.03, resist:+0.15},   // 对不耐热更难传播
+  coldwave:{name:'寒潮', icon:'❄', travel:-0.02, resist:+0.15},   // 对不耐寒更难传播
+  storm:{name:'风暴', icon:'🌪', travel:-0.06, resist:+0.05},     // 旅行下降
+  drought:{name:'干旱', icon:'🏜', travel:-0.01, resist:+0.06},
+  flood:{name:'洪涝', icon:'🌧', travel:-0.03, resist:-0.03}      // 洪涝可能促扩散（水/卫生崩）
+};
+
+function dayOfYear(){ return (GAME.day % 365); }
+
+// 生成每国天气：温度 = 基础(纬度) + 季节项(半球) + 噪声；并抽取极端事件
+function updateWeather(){
+  const d = dayOfYear();
+  // 以3/21附近做零点，简化季节曲线
+  const season = Math.sin((2*Math.PI*(d-80))/365);
+
+  let stormCount=0;
+  let tempIndexSum=0;
+  let total=0;
+
+  for (const name in WORLD.countries){
+    const c = WORLD.countries[name];
+    if (!c || c.pop<=0) continue;
+
+    const lat = c.lat || 0;
+    const hemi = (lat>=0)?1:-1;
+    const absLat = Math.abs(lat);
+
+    const base = 26 - absLat*0.35;                // 低纬更热
+    const seasonal = 12 * season * hemi;          // 南北半球相反
+    const noise = (Math.random()-0.5)*2.0;
+
+    const temp = base + seasonal + noise;
+    c.weather.temp = temp;
+
+    // 极端事件概率：高温/低温/随机风暴/干旱/洪涝
+    let evt = 'none';
+
+    // 风暴：海洋气候与季节/紧张/感染相关（模拟灾后混乱）
+    const stormP = 0.006 + (absLat<35?0.004:0) + (WORLD.tension/500) + (WORLD.infected/WORLD.pop)*0.004;
+    if (Math.random()<stormP) evt='storm';
+
+    // 极端温度
+    if (temp>33 && Math.random()<0.18) evt='heatwave';
+    if (temp<-2 && Math.random()<0.18) evt='coldwave';
+
+    // 干旱/洪涝
+    if (evt==='none' && temp>30 && Math.random()<0.05) evt='drought';
+    if (evt==='none' && absLat<25 && Math.random()<0.04) evt='flood';
+
+    // 事件有持续性（避免天天变）
+    if (c.weather.event && c.weather.daysLeft>0){
+      c.weather.daysLeft--;
+      evt = c.weather.event;
+    } else {
+      if (evt!=='none'){
+        c.weather.event = evt;
+        c.weather.daysLeft = 6 + Math.floor(Math.random()*10);
+      } else {
+        c.weather.event = 'none';
+        c.weather.daysLeft = 0;
+      }
+    }
+
+    if (c.weather.event==='storm') stormCount++;
+    tempIndexSum += temp;
+    total++;
+  }
+
+  const avgTemp = total? tempIndexSum/total : 0;
+  WORLD.weatherGlobal.tempIndex = avgTemp;
+  WORLD.weatherGlobal.stormIndex = total? stormCount/total : 0;
+
+  // 给一个全局简短标签
+  let gEvt = '平稳';
+  if (WORLD.weatherGlobal.stormIndex>0.08) gEvt='风暴季';
+  if (avgTemp>22) gEvt = (gEvt==='风暴季')?'风暴+热季':'偏热';
+  if (avgTemp<10) gEvt = (gEvt==='风暴季')?'风暴+寒季':'偏冷';
+  WORLD.weatherGlobal.event = gEvt;
+
+  document.getElementById('ui-weather').innerText = `天气：${gEvt}`;
+}
+
+// 天气对传播阻力：极端温度如果没对应特性 -> 阻力更高
+function weatherResistance(c){
+  const evt = c.weather.event;
+  const wt = WEATHER_TYPES[evt] || WEATHER_TYPES.none;
+  let r = 0;
+
+  if (evt==='heatwave' && !VIRUS.traits.has('heat')) r += wt.resist;
+  if (evt==='coldwave' && !VIRUS.traits.has('cold')) r += wt.resist;
+
+  // 风暴/干旱一般降低接触与资源可用性：传播略难
+  if (evt==='storm' || evt==='drought') r += wt.resist;
+
+  // 洪涝可能促扩散（卫生崩坏/水传播更强）
+  if (evt==='flood'){
+    r += wt.resist; // 负值
+    if (VIRUS.traits.has('water')) r -= 0.05;
+  }
+  return r;
+}
+
+function weatherTravelDelta(){
+  // 全局旅行受风暴比例影响
+  const storm = WORLD.weatherGlobal.stormIndex || 0;
+  return - storm * 0.18; // 风暴越多，旅行越下降
+}
+
+/* -------------------- 科研节点 mini-game（保留） -------------------- */
+let LAB_NODES = []; // {id,country,level,expiresDay,used,bubbleEl}
+let LAB_SELECTED = null;
+let LAB_ID_SEQ = 1;
+
+function labPixelForCountry(countryName){
+  const c = WORLD.countries[countryName];
+  let x = Math.random()*(window.innerWidth-60)+30;
+  let y = Math.random()*(window.innerHeight-60)+30;
+  if (c && c.cp && chart){
+    try{
+      const pixel = chart.convertToPixel({geoIndex:0}, c.cp);
+      if (pixel && isFinite(pixel[0]) && isFinite(pixel[1])){
+        x = pixel[0] + rand(-18,18);
+        y = pixel[1] + rand(-18,18);
+      }
+    }catch(e){}
+  }
+  return {x,y};
+}
+function spawnLabNode(){
+  if (GAME.state !== 'RUNNING') return;
+  if (WORLD.cure < 8) return;
+  if (LAB_NODES.length >= 3) return;
+
+  const p = 0.03 + WORLD.cure/380 + WORLD.who/900;
+  if (Math.random() > p) return;
+
+  const names = Object.keys(WORLD.countries);
+  const c = pickWeighted(names.map(n=>WORLD.countries[n]), x=>{
+    const infRate = x.inf/Math.max(1,x.pop);
+    const per = x.personality?.mod || {};
+    const coop = (per.who||0) + (per.rn||0);
+    return 0.2 + x.wealth*0.9 + infRate*1.0 + coop*0.5 + x.response*0.06;
+  });
+  if (!c) return;
+
+  const level = clamp(1 + Math.floor(WORLD.cure/30) + (Math.random()<0.25?1:0), 1, 4);
+  const expires = GAME.day + 25 + Math.floor(Math.random()*15);
+
+  const node = { id: LAB_ID_SEQ++, country: c.name, level, expiresDay: expires, used:false, bubbleEl:null };
+  LAB_NODES.push(node);
+
+  const el = document.createElement('div');
+  el.className = 'bubble bubble-blue bubble-lab';
+  el.innerText = 'LAB';
+  el.style.fontSize = '9px';
+
+  const pos = labPixelForCountry(c.name);
+  el.style.left = pos.x + 'px';
+  el.style.top  = pos.y + 'px';
+
+  el.onclick = (e)=>{ e.stopPropagation(); openLab(node.id); };
+  document.body.appendChild(el);
+  node.bubbleEl = el;
+
+  addNews(`科研中心节点出现：${c.name}（等级 ${level}）。点击蓝色 LAB 进行干预。`);
+}
+function tickLabNodes(){
+  for (let i = LAB_NODES.length-1; i>=0; i--){
+    const n = LAB_NODES[i];
+    if (n.used || GAME.day >= n.expiresDay){
+      if (!n.used) addNews(`科研节点消失：${n.country} 的 LAB 已转移/关闭。`);
+      if (n.bubbleEl) n.bubbleEl.remove();
+      LAB_NODES.splice(i,1);
+    }
+  }
+}
+function openLab(id){
+  const node = LAB_NODES.find(n=>n.id===id);
+  if (!node) return;
+  LAB_SELECTED = node;
+
+  const c = WORLD.countries[node.country];
+  const infRate = c ? (c.inf/Math.max(1,c.pop)) : 0;
+
+  const sabotageCost = 6 + node.level*2;
+  const sabotageDrop = 2 + node.level;
+  const sabotageUN   = 2 + node.level;
+  const sabotageWHO  = 2 + node.level;
+  const sabotageTen  = 1 + node.level*0.6;
+
+  const infilCost = 5 + node.level*2;
+  const infilDays = 18 + node.level*6;
+
+  const mutCost  = 8 + node.level*2;
+  const mutDrop  = 4 + node.level*2;
+  const mutDays  = 14 + node.level*5;
+
+  document.getElementById('lab-meta').innerHTML = `
+    <div><b>${node.country}</b> 的科研中心（等级 ${node.level}）</div>
+    <div class="muted">剩余：约 ${Math.max(0,node.expiresDay-GAME.day)} 天｜感染率：${(infRate*100).toFixed(2)}%</div>
+    <div class="muted">你当前 DNA：${dna}</div>
+  `;
+  document.getElementById('lab-sabotage').innerText =
+    `消耗 ${sabotageCost} DNA｜解药 -${sabotageDrop}%｜UN -${sabotageUN}｜WHO -${sabotageWHO}｜紧张 +${sabotageTen.toFixed(1)}`;
+  document.getElementById('lab-infiltrate').innerText =
+    `消耗 ${infilCost} DNA｜持续 ${infilDays} 天：研发/协作效率下降（UN/WHO/科研联盟受影响）`;
+  document.getElementById('lab-mutate').innerText =
+    `消耗 ${mutCost} DNA｜解药 -${mutDrop}%｜持续 ${mutDays} 天：跨境扩散更不稳定`;
+
+  document.getElementById('lab-menu').style.display='block';
+}
+function closeLab(){ document.getElementById('lab-menu').style.display='none'; LAB_SELECTED=null; }
+function labAction(kind){
+  const node = LAB_SELECTED;
+  if (!node || node.used) return;
+
+  const level=node.level;
+
+  const sabotageCost = 6 + level*2;
+  const sabotageDrop = 2 + level;
+  const sabotageUN   = 2 + level;
+  const sabotageWHO  = 2 + level;
+  const sabotageTen  = 1 + level*0.6;
+
+  const infilCost = 5 + level*2;
+  const infilDays = 18 + level*6;
+
+  const mutCost  = 8 + level*2;
+  const mutDrop  = 4 + level*2;
+  const mutDays  = 14 + level*5;
+
+  if (kind==='sabotage'){
+    if (dna < sabotageCost) return addNews('DNA 不足：无法执行破坏。');
+    dna -= sabotageCost;
+    WORLD.cure = Math.max(0, WORLD.cure - sabotageDrop);
+    WORLD.un  = Math.max(0, WORLD.un  - sabotageUN);
+    WORLD.who = Math.max(0, WORLD.who - sabotageWHO);
+    WORLD.rn  = Math.max(0, WORLD.rn  - (1+level));
+    WORLD.tension += sabotageTen;
+    addNews(`你破坏了 ${node.country} 的科研中心：解药回退，UN/WHO 强化干预姿态。`);
+  }
+  if (kind==='infiltrate'){
+    if (dna < infilCost) return addNews('DNA 不足：无法执行潜伏。');
+    dna -= infilCost;
+    STATUS.infiltrateDays = Math.max(STATUS.infiltrateDays, infilDays);
+    VIRUS.stealth += 0.08 + level*0.04;
+    WORLD.un  = Math.max(0, WORLD.un  - (1 + level*0.8));
+    WORLD.who = Math.max(0, WORLD.who - (1 + level*0.8));
+    WORLD.rn  = Math.max(0, WORLD.rn  - (1 + level*0.6));
+    addNews(`你潜伏进 ${node.country} 的科研流程：未来一段时间研发/协作效率下降。`);
+  }
+  if (kind==='mutate'){
+    if (dna < mutCost) return addNews('DNA 不足：无法执行变异。');
+    dna -= mutCost;
+    WORLD.cure = Math.max(0, WORLD.cure - mutDrop);
+    STATUS.mutateDays = Math.max(STATUS.mutateDays, mutDays);
+    VIRUS.resilience += 0.12 + level*0.06;
+    VIRUS.infectivity += 0.05 + level*0.03;
+    WORLD.tension += 1.5 + level*0.6;
+    addNews(`你在 ${node.country} 触发变异：研发路线失效，新变种扩散。`);
+  }
+
+  node.used=true;
+  if (node.bubbleEl) node.bubbleEl.remove();
+  closeLab();
+  updateUI();
+}
+
+/* -------------------- 速度控制（1~5循环） -------------------- */
+function setSpeed(val){
+  if (val===0){
+    GAME.speed=0;
+    if (GAME.timer) clearInterval(GAME.timer);
+    document.getElementById('ui-speed').innerText='PAUSE';
+    return;
+  }
+  GAME.speed = clamp(val,1,5);
+  document.getElementById('ui-speed').innerText='x'+GAME.speed;
+  if (GAME.timer) clearInterval(GAME.timer);
+  if (GAME.state==='RUNNING'){
+    GAME.timer=setInterval(gameLoop, 1000/GAME.speed);
+  }
+}
+function stepSpeed(dir){
+  if (GAME.speed===0){
+    setSpeed(1);
+    return;
+  }
+  let idx=SPEEDS.indexOf(GAME.speed);
+  if (idx<0) idx=0;
+  idx = (idx + dir + SPEEDS.length) % SPEEDS.length;
+  setSpeed(SPEEDS[idx]);
+}
+
+/* -------------------- 世界初始化 + 地图 -------------------- */
+function initWorld(features){
+  WORLD.pop=0; WORLD.infected=0; WORLD.dead=0; WORLD.warDead=0;
+  WORLD.cure=0; WORLD.tension=0; WORLD.un=0; WORLD.who=0; WORLD.rn=0; WORLD.travel=1.0;
+  WORLD.wars=[]; WORLD.countries={}; WORLD.lastEventDay=-999;
+  WORLD.weatherGlobal={ tempIndex:0, stormIndex:0, event:'none' };
+  STATUS.infiltrateDays=0; STATUS.mutateDays=0;
+  LAB_NODES=[]; LAB_SELECTED=null; LAB_ID_SEQ=1;
+  RECENT_TRAVEL_EVENTS=[];
+
+  features.forEach(f=>{
+    const name=f.properties.name;
+    const cp=f.properties.cp || [0,0];
+    const lat=(cp && cp[1]) || 0;
+    const absLat=Math.abs(lat);
+
+    const wealth=Math.random();
+    const stability=0.5+Math.random()*0.5;
+    const pop=Math.floor(1000000+Math.random()*50000000);
+    const provCount=clamp(Math.round(4+pop/20000000+Math.random()*3),4,14);
+    const personality = assignPersonality(wealth, stability);
+
+    WORLD.countries[name]={
+      name, cp, lat,
+      wealth, stability, personality,
+      borders:true, response:0,
+      pop, inf:0, dead:0, warDead:0,
+      owner:name, occupied:false,
+      atWar:false, warWith:null, warDaysLeft:0,
+      civilWar:false, cwDay:0, factions:null,
+      weather:{ temp:20, event:'none', daysLeft:0 },
+      provinces: makeProvinces(provCount, pop, wealth, stability)
+    };
+
+    WORLD.pop += pop;
+  });
+
+  recomputeAggregates();
+  rebuildTrafficNetwork();
+  updateWeather();
+}
+
+/* -------------------- 游戏开始/点击 -------------------- */
+function startGame(){
+  if(!GAME.mapLoaded) return;
+  if(!PATHOGEN.type) return;
+
+  document.getElementById('main-menu').style.display='none';
+  addNews('请点击地图选择起始传播国家...');
+  GAME.state='SELECT';
+
+  chart.off('click');
+  chart.on('click',(params)=>{
+    if (GAME.state==='SELECT'){
+      infectCountry(params.name, 10);
+      addNews(`零号病人已在 ${params.name} 确认！`);
+      GAME.state='RUNNING';
+      setSpeed(1);
+    } else if (GAME.state==='RUNNING'){
+      openProvincePanel(params.name);
+    }
+  });
+}
+
+/* -------------------- 感染/传播 -------------------- */
+function infectCountry(countryName, amount){
+  const c=WORLD.countries[countryName];
+  if(!c) return;
+  for (let i=0;i<amount;i++){
+    const p=pickWeighted(c.provinces, x=>x.pop+1);
+    p.inf += 1;
+  }
+  recomputeAggregates();
+  spawnBubble('red', countryName);
+}
+
+function spreadFromCountry(sourceName){
+  const s=WORLD.countries[sourceName];
+  if (!s) return;
+
+  const names = Object.keys(WORLD.countries);
+  const candidates = [];
+
+  for (const n of names){
+    if (n===sourceName) continue;
+    const t=WORLD.countries[n];
+    if (!t || t.pop<=0) continue;
+
+    const lowInfFactor = 1 / (1 + (t.inf/Math.max(1,t.pop))*20);
+
+    const hubOut = HUB_WEIGHT[sourceName] || 0.4;
+    const hubIn  = HUB_WEIGHT[n] || 0.4;
+    const routeBoost = hasRoute(sourceName,n) ? 1.8 : 1.0;
+
+    const d = haversine(s.cp, t.cp);
+    const distFactor = 1 / Math.pow(1 + d/2500, 0.9);
+
+    const borderFactor = (t.borders ? 1.0 : 0.75);
+    const responseFactor = clamp(1 - t.response*0.12, 0.58, 1.0);
+    const cwLeak = t.civilWar ? 1.12 : 1.0;
+
+    const travelFactor = 0.35 + WORLD.travel*0.65;
+    const stealthBoost = 1 + clamp(VIRUS.stealth*0.08, 0, 0.18);
+    const mutateBoost = (STATUS.mutateDays>0) ? 1.10 : 1.0;
+
+    const per = t.personality?.mod || {};
+    const leak = 1 + clamp(per.chaos||0, -0.2, 0.25);
+
+    let w =
+      0.2 *
+      (0.8 + hubOut) *
+      (0.8 + hubIn) *
+      routeBoost *
+      distFactor *
+      lowInfFactor *
+      borderFactor *
+      responseFactor *
+      cwLeak *
+      travelFactor *
+      stealthBoost *
+      mutateBoost *
+      leak;
+
+    candidates.push({name:n, w});
+  }
+
+  const target = pickWeighted(candidates, x=>x.w);
+  if (!target) return;
+
+  const t=WORLD.countries[target.name];
+  if (!t) return;
+
+  const p = pickWeighted(t.provinces, x => (x.pop - x.inf - x.dead - x.warDead) + 1);
+  if (!p) return;
+
+  p.inf += 1;
+
+  addNews(`${sourceName} → ${target.name}：交通网络扩散事件发生。`);
+  pushTravelViz(sourceName, target.name);
+}
+
+function baseCrossBorderChance(c){
+  let chance = 0.007 * VIRUS.infectivity;
+
+  if (VIRUS.traits.has('air')) chance += 0.004;
+  if (VIRUS.traits.has('water')) chance += 0.003;
+  if (VIRUS.traits.has('trade')) chance += 0.003;
+  if (VIRUS.traits.has('vector')) chance += 0.002;
+
+  if (c.atWar) chance *= 1.45;
+  if (c.civilWar) chance *= 1.75;
+
+  chance *= (0.35 + WORLD.travel*0.65);
+
+  const inst = (WORLD.un*0.7 + WORLD.who*1.0 + WORLD.rn*0.6);
+  const instEff = inst * (1 - WORLD.tension/220);
+  chance *= (1 - clamp(instEff/210, 0, 0.62));
+
+  if (STATUS.infiltrateDays > 0) chance *= 1.08;
+  return chance;
+}
+
+/* -------------------- 气泡 -------------------- */
+function spawnBubble(type, countryName){
+  const b=document.createElement('div');
+  b.className=`bubble bubble-${type}`;
+  b.innerText = (type==='gold')?'+':(type==='blue'?'💉':'☣');
+
+  let x=Math.random()*(window.innerWidth-60)+30;
+  let y=Math.random()*(window.innerHeight-60)+30;
+
+  if (type==='red' && countryName && chart){
+    const c=WORLD.countries[countryName];
+    if (c && c.cp){
+      try{
+        const pixel=chart.convertToPixel({geoIndex:0}, c.cp);
+        if (pixel && isFinite(pixel[0]) && isFinite(pixel[1])){
+          x=pixel[0]+rand(-18,18);
+          y=pixel[1]+rand(-18,18);
+        }
+      }catch(e){}
+    }
+  }
+
+  b.style.left=x+'px';
+  b.style.top=y+'px';
+
+  b.onclick=(e)=>{
+    e.stopPropagation();
+    if (type==='gold'){
+      dna += Math.floor(Math.random()*3)+1;
+      updateEvoMenu();
+    }
+    if (type==='blue'){
+      const dmg = (WORLD.cure>70)?2:5;
+      WORLD.cure = Math.max(0, WORLD.cure - dmg);
+      WORLD.tension += 0.5;
+      addNews(`你破坏了解药推进（-${dmg}%）。`);
+    }
+    b.remove();
+    updateUI();
+  };
+
+  document.body.appendChild(b);
+  setTimeout(()=>b.remove(), 4200);
+}
+
+/* -------------------- 战争/内战（维持上一版逻辑：省略详细注释） -------------------- */
+function applyWarCasualties(country, amount){
+  if (!country || amount<=0) return;
+  for (let k=0;k<amount;k++){
+    const p=pickWeighted(country.provinces, x=>(1-x.stability)+(x.inf/Math.max(1,x.pop))*2+0.05);
+    p.warDead += 1;
+    country.warDead += 1;
+    WORLD.warDead += 1;
+  }
+}
+function startWar(a,b){
+  const A=WORLD.countries[a], B=WORLD.countries[b];
+  if (!A||!B) return;
+  if (A.atWar||B.atWar) return;
+
+  const days=30+Math.floor(Math.random()*60);
+  WORLD.wars.push({a,b,daysLeft:days});
+  A.atWar=true; B.atWar=true;
+  A.warWith=b;  B.warWith=a;
+  A.warDaysLeft=days; B.warDaysLeft=days;
+
+  WORLD.tension += 8;
+  addNews(`⚠ 冲突升级：${a} 与 ${b} 爆发战争！`);
+}
+function annexTerritory(attackerName, defenderName){
+  const atk=WORLD.countries[attackerName], def=WORLD.countries[defenderName];
+  if (!atk||!def) return;
+  if (def.owner===atk.owner) return;
+
+  const oldOwner=def.owner;
+  def.owner=atk.owner;
+  def.occupied=true;
+  def.borders=false;
+  def.stability=Math.max(0,def.stability-0.08);
+  def.wealth=Math.max(0,def.wealth-0.03);
+
+  for (const p of def.provinces){
+    if (Math.random()<0.35){
+      p.stability=Math.max(0,p.stability-0.06);
+      if (p.inf>0) p.inf+=2;
+    }
+  }
+
+  WORLD.tension += 5;
+  addNews(`版图变动：${attackerName} 吞并/占领 ${defenderName}（原控制：${oldOwner}）`);
+  renderMap();
+}
+function civilShare(c){
+  let aPop=0,bPop=0,total=0;
+  for (const p of c.provinces){
+    total += p.pop;
+    if (p.control==='A') aPop += p.pop;
+    if (p.control==='B') bPop += p.pop;
+  }
+  return { aShare: total? aPop/total : 0.5, bShare: total? bPop/total : 0.5 };
+}
+function startCivilWar(c){
+  c.civilWar=true; c.cwDay=0;
+  c.factions={A:{name:'政府军'}, B:{name:'叛军'}};
+  for (const p of c.provinces){
+    const rebel=(1-p.stability)*0.55 + (p.inf/Math.max(1,p.pop))*0.9 + (WORLD.tension/150)*0.35;
+    const gov=p.stability*0.55 + p.wealth*0.35 + (c.response>=2?0.04:0);
+    p.control = (rebel>gov) ? 'B' : 'A';
+  }
+  c.borders=false;
+  WORLD.tension += 10;
+  addNews(`💥 国家分裂：${c.name} 爆发内战（政府军 vs 叛军）！`);
+  renderMap();
+}
+function applyCivilCasualties(c, amount, faction){
+  const pool=c.provinces.filter(p=>p.control===faction);
+  if (!pool.length) return;
+  for (let k=0;k<amount;k++){
+    const p=pickWeighted(pool, x=>(1-x.stability)+(x.inf/Math.max(1,x.pop))*2+0.05);
+    p.warDead += 1;
+    c.warDead += 1;
+    WORLD.warDead += 1;
+  }
+}
+function endCivilWar(c, winner, fatigue){
+  for (const p of c.provinces){
+    p.control=null;
+    p.stability=clamp(p.stability+0.05,0,1);
+  }
+  c.civilWar=false; c.factions=null;
+  if (winner==='B'){ WORLD.tension+=4; addNews(`内战结局：${c.name} 叛军胜利，政权更替。`); }
+  else if (fatigue){ WORLD.tension+=2; addNews(`内战结局：${c.name} 停火，表面统一但伤痕累累。`); }
+  else { WORLD.tension+=1; addNews(`内战结局：${c.name} 政府军胜利，恢复统一。`); }
+  if (Math.random()<0.4) c.borders=true;
+  renderMap();
+}
+function civilWarTick(){
+  for (const name in WORLD.countries){
+    const c=WORLD.countries[name];
+    if (c.pop<=0 || c.civilWar) continue;
+
+    const infRatio=c.inf/Math.max(1,c.pop);
+    const per=c.personality?.mod||{};
+    const pressure=(1-c.stability)*1.2 + infRatio*1.5 + (WORLD.tension/150)*1.2 + (per.chaos||0)*0.8;
+
+    let boost=1.0;
+    if (VIRUS.traits.has('panic')) boost*=1.25;
+    if (VIRUS.traits.has('supply')) boost*=1.2;
+    if (VIRUS.traits.has('coup')) boost*=1.35;
+    if (c.atWar) boost*=1.2;
+    if (PATHOGEN.type==='parasite') boost*=1.08;
+    boost *= (1 + clamp(per.chaos||0, -0.2, 0.35));
+
+    const cwChance=(0.00035 + pressure*0.0009) * boost;
+    if (Math.random()<cwChance) startCivilWar(c);
+  }
+
+  for (const name in WORLD.countries){
+    const c=WORLD.countries[name];
+    if (!c.civilWar) continue;
+
+    c.cwDay++;
+    let intensity=1 + (WORLD.tension/120);
+    if (VIRUS.traits.has('neuro')) intensity += 0.15;
+    if (VIRUS.traits.has('chaos')) intensity += 0.2;
+
+    for (const p of c.provinces){
+      if (p.control==null) continue;
+      const rebelPull=(1-p.stability)*0.6 + (p.inf/Math.max(1,p.pop))*0.8 + (WORLD.tension/150)*0.5;
+      const govPull=(p.wealth)*0.35 + (p.stability)*0.45 + (c.response>=2?0.05:0);
+      const swing=(rebelPull-govPull)*0.0025*intensity;
+      if (Math.random() < Math.abs(swing)){
+        p.control = (p.control==='A') ? 'B' : 'A';
+      }
+    }
+
+    const base=c.pop*0.0000012;
+    const casualties=Math.ceil(base*intensity*(0.7+Math.random()));
+    const share=civilShare(c);
+    const aLoss=Math.ceil(casualties*share.aShare);
+    const bLoss=Math.max(0,casualties-aLoss);
+
+    applyCivilCasualties(c,aLoss,'A');
+    applyCivilCasualties(c,bLoss,'B');
+
+    c.borders=false;
+    c.stability=Math.max(0,c.stability-0.002);
+    c.wealth=Math.max(0,c.wealth-0.001);
+    WORLD.tension += 0.12;
+
+    if (c.cwDay%30===0){
+      addNews(`内战持续：${c.name} 叛军控制率约 ${Math.round(share.bShare*100)}%。`);
+    }
+
+    const winA=share.aShare>0.85;
+    const winB=share.bShare>0.85;
+    const fatigue=(c.cwDay>240 && Math.random()<0.02);
+    if (winA||winB||fatigue){
+      endCivilWar(c, winB?'B':'A', fatigue);
+    }
+  }
+}
+function tryStartWar(){
+  const names=Object.keys(WORLD.countries);
+  if (names.length<2) return;
+
+  const scored=names.map(n=>{
+    const c=WORLD.countries[n];
+    const infRatio=c.inf/Math.max(1,c.pop);
+    const per=c.personality?.mod||{};
+    let score=0.2 + infRatio*2 + (1-c.stability)*1.5 + (c.civilWar?0.7:0);
+    score *= (1 + clamp(per.war||0, -0.35, 0.35));
+    if (c.atWar) score*=0.12;
+    if (c.response>=3) score*=0.85;
+    return {n,score};
+  }).sort((a,b)=>b.score-a.score);
+
+  const a=pickWeighted(scored.slice(0,Math.min(60,scored.length)), x=>x.score).n;
+  let b=pickWeighted(scored.slice(0,Math.min(100,scored.length)), x=>x.score).n;
+  if (a===b) b=names[Math.floor(Math.random()*names.length)];
+
+  const A=WORLD.countries[a], B=WORLD.countries[b];
+  if (!A||!B) return;
+  if (A.owner===B.owner && Math.random()<0.78) return;
+  startWar(a,b);
+}
+
+/* -------------------- 响应 / UN / WHO / 科研联盟 / 旅行 -------------------- */
+function updateNationalResponse(){
+  for (const name in WORLD.countries){
+    const c=WORLD.countries[name];
+    if (c.pop<=0) continue;
+
+    const infRate=c.inf/Math.max(1,c.pop);
+    const deathRate=(c.dead+c.warDead)/Math.max(1,c.pop);
+    const per=c.personality?.mod||{};
+    let pressure=infRate*1.4 + deathRate*3.0 + (c.wealth*0.15);
+
+    pressure *= (1 - Math.min(0.35, VIRUS.stealth*0.05));
+    pressure *= (1 + clamp(per.resp||0, -0.2, 0.25));
+
+    let target=0;
+    if (pressure>0.02) target=1;
+    if (pressure>0.06) target=2;
+    if (pressure>0.12) target=3;
+
+    if (c.personality?.id==='populist' && Math.random()<0.08) target=Math.max(0,target-1);
+    if (WORLD.tension>90 && Math.random()<0.02) target=Math.max(0,target-1);
+
+    const raiseChance = 0.25 + c.wealth*0.25 + (per.resp||0)*0.15;
+    if (c.response<target && Math.random()<raiseChance){
+      c.response += 1;
+      WORLD.tension += 0.3;
+      if (c.response===2) addNews(`${name} 启动大规模封锁与医疗动员。`);
+      if (c.response===3) addNews(`${name} 实施全面管制，社会矛盾加剧。`);
+    } else if (c.response>target && Math.random()<0.04){
+      c.response -= 1;
+      addNews(`${name} 放松部分限制措施。`);
+    }
+
+    const closeBias = clamp(0.01 + c.wealth*0.01 + (per.close||0)*0.02, 0.005, 0.05);
+    if (c.response>=2 && c.borders && Math.random()<closeBias){
+      c.borders=false;
+      WORLD.tension += 0.2;
+      addNews(`${name} 宣布边境管控升级。`);
+    }
+  }
+}
+function updateInstitutions(){
+  let coopSumUN=0, coopSumWHO=0, techSumRN=0, count=0;
+  for (const n in WORLD.countries){
+    const c=WORLD.countries[n]; if (!c||c.pop<=0) continue;
+    const per=c.personality?.mod||{};
+    coopSumUN += (per.un||0);
+    coopSumWHO += (per.who||0);
+    techSumRN += (per.rn||0);
+    count++;
+  }
+  coopSumUN = count? coopSumUN/count : 0;
+  coopSumWHO = count? coopSumWHO/count : 0;
+  techSumRN = count? techSumRN/count : 0;
+
+  const deathPressure=(WORLD.dead+WORLD.warDead)/800000;
+  const infPressure=(WORLD.infected/WORLD.pop)*2.2;
+  const warPressure=(WORLD.tension/150)*0.9;
+
+  let unGain = (deathPressure + warPressure + infPressure*0.4) * 0.22 * (1 + coopSumUN);
+  let whoGain = (deathPressure*0.6 + infPressure*0.9) * 0.25 * (1 + coopSumWHO);
+
+  // 极端天气会推动国际机构介入（救灾/物流/防疫）
+  const stormBoost = clamp(WORLD.weatherGlobal.stormIndex*1.8, 0, 0.35);
+  unGain  *= (1 + stormBoost*0.6);
+  whoGain *= (1 + stormBoost*0.9);
+
+  WORLD.un += unGain;
+  WORLD.who += whoGain;
+
+  let rnGain = (0.10 + infPressure*0.10) * (1 + techSumRN) * (0.35 + WORLD.who/200);
+  WORLD.rn += rnGain;
+
+  const damp = (WORLD.tension/150)*0.10;
+  WORLD.un -= damp*1.0;
+  WORLD.who -= damp*1.2;
+  WORLD.rn -= damp*0.9;
+
+  if (STATUS.infiltrateDays>0){
+    WORLD.un -= 0.06;
+    WORLD.who -= 0.08;
+    WORLD.rn -= 0.10;
+  }
+
+  WORLD.un = clamp(WORLD.un,0,100);
+  WORLD.who = clamp(WORLD.who,0,100);
+  WORLD.rn = clamp(WORLD.rn,0,100);
+}
+function updateTravelVolume(){
+  let avgResp=0, count=0, chaosCount=0, fragileCount=0;
+  for (const name in WORLD.countries){
+    const c=WORLD.countries[name];
+    if (c.pop<=0) continue;
+    avgResp += c.response; count++;
+    if (c.atWar || c.civilWar) chaosCount++;
+    if (c.personality?.id==='fragile') fragileCount++;
+  }
+  avgResp = count? avgResp/count : 0;
+
+  let travel=1.0;
+  const inst = (WORLD.un*0.6 + WORLD.who*0.9);
+  travel *= (1 - inst/190);
+  travel *= (1 - WORLD.rn/350);
+  travel *= (1 - avgResp*0.07);
+  travel *= (1 - WORLD.tension/240);
+
+  // 天气影响旅行
+  travel *= (1 + weatherTravelDelta());
+
+  travel *= (1 + clamp(chaosCount/60, 0, 0.12));
+  travel *= (1 + clamp(fragileCount/120, 0, 0.06));
+
+  if (STATUS.infiltrateDays>0) travel *= 1.04;
+  WORLD.travel = clamp(travel, 0.16, 1.0);
+}
+
+/* -------------------- 事件池（更多新闻事件） -------------------- */
+const EVENTS = [
+  // 社会/经济
+  { id:'econ_crash', name:'经济衰退', weight:()=>0.004 + WORLD.tension/400, run:()=>{
+      WORLD.tension += 6; WORLD.rn = Math.max(0, WORLD.rn - 3);
+      addNews('📉 全球经济衰退：财政吃紧，科研资金被削减。');
+  }},
+  { id:'panic_buy', name:'抢购潮', weight:()=>0.004 + (WORLD.infected/WORLD.pop)*0.01, run:()=>{
+      WORLD.tension += 5; addNews('🛒 抢购潮蔓延：物价上涨，社会矛盾加剧。');
+  }},
+  { id:'mass_gather', name:'大型聚集事件', weight:()=>0.003 + WORLD.travel*0.01, run:()=>{
+      WORLD.tension += 2; STATUS.mutateDays = Math.max(STATUS.mutateDays, 4);
+      addNews('🎉 大型聚集事件：传播链条被重新点燃。');
+  }},
+  { id:'refugee', name:'难民潮', weight:()=>0.003 + WORLD.tension/250, run:()=>{
+      WORLD.tension += 8; WORLD.un = clamp(WORLD.un+2,0,100); WORLD.travel = clamp(WORLD.travel+0.04,0.16,1);
+      addNews('🚶 难民潮出现：UN 介入协调，但跨境流动增加。');
+  }},
+  { id:'cyber', name:'网络攻击科研系统', weight:()=>0.002 + (STATUS.infiltrateDays>0?0.01:0), run:()=>{
+      WORLD.rn = Math.max(0, WORLD.rn-4); WORLD.who=Math.max(0,WORLD.who-2); WORLD.tension += 4;
+      addNews('💻 科研系统遭网络攻击：数据混乱，研发协作下降。');
+  }},
+
+  // 公共政策/机构
+  { id:'vax_mandate', name:'疫苗/强制检测政策', weight:()=>0.002 + WORLD.who/260, run:()=>{
+      WORLD.who = clamp(WORLD.who+3,0,100); WORLD.un=clamp(WORLD.un+1,0,100);
+      addNews('📄 多国推出强制检测与疫苗政策：WHO 协调效率提升。');
+  }},
+  { id:'border_reopen', name:'有限航班恢复', weight:()=>0.002 + WORLD.un/260, run:()=>{
+      WORLD.travel = clamp(WORLD.travel + 0.06, 0.16, 1.0);
+      addNews('✈ 有限航班恢复：旅行回升，跨境风险同步上升。');
+  }},
+  { id:'peace_talks', name:'停火谈判', weight:()=>0.002 + WORLD.un/220, run:()=>{
+      WORLD.tension = Math.max(0, WORLD.tension-6);
+      addNews('🕊 UN 牵头停火谈判：全球紧张度下降。');
+  }},
+
+  // 科研
+  { id:'breakthrough', name:'科研突破', weight:()=>0.003 + (WORLD.rn/500), run:()=>{
+      WORLD.cure = clamp(WORLD.cure + 3, 0, 100);
+      WORLD.who = clamp(WORLD.who + 2, 0, 100);
+      addNews('🧪 科研突破：关键靶点被锁定，解药进度提升。');
+  }},
+  { id:'trial_fail', name:'临床试验失败', weight:()=>0.002 + WORLD.cure/400, run:()=>{
+      WORLD.cure = Math.max(0, WORLD.cure - 2);
+      WORLD.tension += 2;
+      addNews('⚠ 临床试验失败：副作用争议，解药进度回退。');
+  }},
+
+  // 信息/黑市
+  { id:'info_war', name:'信息战升级', weight:()=>0.003 + (VIRUS.traits.has('panic')?0.008:0.0), run:()=>{
+      WORLD.tension += 10; WORLD.who = Math.max(0, WORLD.who - 3);
+      addNews('🗣 信息战升级：公众信任下降，WHO 协调受阻。');
+  }},
+  { id:'black_market', name:'黑市流动', weight:()=>0.003 + (WORLD.tension/300), run:()=>{
+      WORLD.travel = clamp(WORLD.travel + 0.05, 0.16, 1.0);
+      STATUS.mutateDays = Math.max(STATUS.mutateDays, 6);
+      addNews('🧳 黑市流动增加：封锁被绕过（跨境风险上升）。');
+  }},
+
+  // 天气相关事件（由动态天气触发/加权）
+  { id:'storm_crisis', name:'风暴灾害', weight:()=>0.002 + WORLD.weatherGlobal.stormIndex*0.06, run:()=>{
+      WORLD.tension += 4; WORLD.travel = clamp(WORLD.travel - 0.05, 0.16, 1.0);
+      addNews('🌪 多地风暴：交通受阻，救援资源紧张。');
+  }},
+  { id:'heat_wave_news', name:'热浪告急', weight:()=>0.002 + (WORLD.weatherGlobal.tempIndex>22?0.012:0), run:()=>{
+      WORLD.tension += 3;
+      addNews('🌡 热浪告急：医疗系统负荷上升，民怨增加。');
+  }},
+  { id:'cold_snap_news', name:'寒潮袭击', weight:()=>0.002 + (WORLD.weatherGlobal.tempIndex<10?0.012:0), run:()=>{
+      WORLD.tension += 3;
+      addNews('❄ 寒潮袭击：能源与物资压力上升，部分地区停摆。');
+  }},
+];
+
+function maybeRandomEvent(){
+  if (GAME.day - WORLD.lastEventDay < 14) return;
+
+  const baseP = 0.006
+    + (WORLD.tension/150)*0.012
+    + (WORLD.infected/WORLD.pop)*0.012
+    + (WORLD.weatherGlobal.stormIndex)*0.02;
+
+  if (Math.random() > baseP) return;
+
+  WORLD.lastEventDay = GAME.day;
+  const pool = EVENTS.map(e=>({e, w: Math.max(0, e.weight())}));
+  const chosen = pickWeighted(pool, x=>x.w).e;
+  if (chosen && chosen.run) chosen.run();
+}
+
+/* -------------------- UI：省份面板 -------------------- */
+function openProvincePanel(countryName){
+  const c=WORLD.countries[countryName];
+  if(!c) return;
+
+  const meta=document.getElementById('prov-meta');
+  const list=document.getElementById('prov-list');
+
+  let cwInfo='';
+  if (c.civilWar){
+    const s=civilShare(c);
+    cwInfo=` | 内战第 ${c.cwDay} 天 | 叛军控制率 ${Math.round(s.bShare*100)}%`;
+  }
+
+  const we = WEATHER_TYPES[c.weather.event] || WEATHER_TYPES.none;
+
+  meta.innerHTML=`
+    <div><b>${c.name}</b>（控制者：${c.owner}${c.owner!==c.name?'，占领中':''}）${cwInfo}</div>
+    <div>性格：<span style="color:#ffd700;">${c.personality?.name||'未知'}</span> <span class="muted">｜${c.personality?.tip||''}</span></div>
+    <div>天气：${we.icon} ${we.name}｜温度：${c.weather.temp.toFixed(1)}℃｜持续：${c.weather.daysLeft||0} 天</div>
+    <div>响应 ${c.response}/3 | 人口 ${formatNum(c.pop)} | 感染 ${formatNum(c.inf)} | 病毒死 ${formatNum(c.dead)} | 战争死 ${formatNum(c.warDead)}</div>
+    <div>稳定 ${(c.stability*100).toFixed(1)}% | 财富 ${(c.wealth*100).toFixed(0)}% | 边境：${c.borders?'开放':'封锁'}</div>
+  `;
+
+  const rows=c.provinces.slice().sort((a,b)=>(b.inf/b.pop)-(a.inf/a.pop)).map(p=>{
+    const ir=p.pop? (p.inf/p.pop)*100 : 0;
+    const ctrl=c.civilWar ? (p.control==='B'?'叛军':'政府军') : '';
+    return `
+      <div style="border:1px solid #333; padding:8px; margin:6px 0; background:rgba(0,0,0,0.25); border-radius:12px;">
+        <div style="display:flex; justify-content:space-between; gap:10px;">
+          <div style="font-weight:700; color:#fff;">${p.name}</div>
+          <div style="color:${(c.civilWar && p.control==='B')?'#ffd700':'#888'};">
+            ${c.civilWar ? ('控制：'+ctrl) : ''}
+          </div>
+        </div>
+        <div>人口：${formatNum(p.pop)} | 感染：<span style="color:#ff003c;">${formatNum(p.inf)}（${ir.toFixed(2)}%）</span></div>
+        <div style="color:#666;">病毒死亡：${formatNum(p.dead)} | 战争死亡：${formatNum(p.warDead)}</div>
+        <div style="color:#aaa;">稳定：${(p.stability*100).toFixed(1)}%　财富：${(p.wealth*100).toFixed(0)}%</div>
+      </div>
+    `;
+  }).join('');
+
+  list.innerHTML=rows;
+  document.getElementById('province-menu').style.display='block';
+}
+
+/* -------------------- 地图渲染（含交通可视化） -------------------- */
+function renderMap(){
+  // owner聚合：让吞并/占领体现在数值上
+  const ownerAgg={};
+  for (const n in WORLD.countries){
+    const c=WORLD.countries[n];
+    const o=c.owner||c.name;
+    if(!ownerAgg[o]) ownerAgg[o]={pop:0,inf:0,dead:0,warDead:0};
+    ownerAgg[o].pop+=c.pop;
+    ownerAgg[o].inf+=c.inf;
+    ownerAgg[o].dead+=c.dead;
+    ownerAgg[o].warDead+=c.warDead;
+  }
+
+  const data=[];
+  for (const n in WORLD.countries){
+    const c=WORLD.countries[n];
+    const o=c.owner||c.name;
+    const agg=ownerAgg[o];
+
+    let val=(agg.pop>0)?(agg.inf/agg.pop):0;
+    const deadRatio=(agg.pop>0)?((agg.dead+agg.warDead)/agg.pop):0;
+    if (deadRatio>0.9) val=2;
+
+    const occupied=(c.owner!==c.name)||c.occupied;
+    let decal=null;
+    if (c.civilWar){
+      const share=civilShare(c);
+      const density=clamp(18-share.bShare*12,6,18);
+      decal={symbol:'rect',symbolSize:density,dashArrayX:[2,1],dashArrayY:[4,2],rotation:Math.PI/6};
+    }
+
+    data.push({
+      name:c.name,
+      value:val,
+      itemStyle:{ borderColor: occupied ? '#ffd700' : undefined, borderWidth: occupied ? 2 : 1, decal }
+    });
+  }
+
+  // 交通可视化：底层网络线 + hub点 + 最近传播流光线
+  const series = [{
+    type:'map', geoIndex:0, data
+  }];
+
+  if (SHOW_TRAFFIC){
+    const baseLines = [];
+    for (const [a,b] of HUB_ROUTES){
+      const A=WORLD.countries[a], B=WORLD.countries[b];
+      if (!A || !B || !A.cp || !B.cp) continue;
+      baseLines.push({
+        coords:[A.cp,B.cp],
+        value: (HUB_WEIGHT[a]||0.5) + (HUB_WEIGHT[b]||0.5)
+      });
+    }
+
+    const hubPoints = ACTIVE_HUBS
+      .map(h=>{
+        const c=WORLD.countries[h];
+        if (!c || !c.cp) return null;
+        return { name:h, value:[c.cp[0],c.cp[1], HUB_WEIGHT[h]||0.5] };
+      }).filter(Boolean);
+
+    const recentLines = RECENT_TRAVEL_EVENTS
+      .map(e=>{
+        const A=WORLD.countries[e.from], B=WORLD.countries[e.to];
+        if (!A || !B || !A.cp || !B.cp) return null;
+        return { coords:[A.cp,B.cp], value:e.heavy?2:1, fromName:e.from, toName:e.to };
+      }).filter(Boolean);
+
+    series.push(
+      {
+        name:'TrafficBase',
+        type:'lines',
+        coordinateSystem:'geo',
+        zlevel:1,
+        silent:true,
+        effect:{ show:false },
+        lineStyle:{
+          width:1,
+          opacity:0.20,
+          curveness:0.25
+        },
+        data: baseLines
+      },
+      {
+        name:'Hubs',
+        type:'effectScatter',
+        coordinateSystem:'geo',
+        zlevel:2,
+        symbolSize:(val)=> 3 + val[2]*4.2,
+        rippleEffect:{ scale:2.2, brushType:'stroke' },
+        itemStyle:{ opacity:0.65 },
+        tooltip:{ show:true, formatter:(p)=>`✈ 枢纽：${p.name}` },
+        data: hubPoints
+      },
+      {
+        name:'RecentTravel',
+        type:'lines',
+        coordinateSystem:'geo',
+        zlevel:3,
+        effect:{
+          show:true,
+          period: 4,
+          trailLength: 0.25,
+          symbolSize: 3
+        },
+        lineStyle:{
+          width:2.2,
+          opacity:0.65,
+          curveness:0.28
+        },
+        data: recentLines
+      }
+    );
+  }
+
+  chart.setOption({
+    backgroundColor:'#0b0c10',
+    tooltip:{
+      trigger:'item',
+      formatter:(p)=>{
+        const c=WORLD.countries[p.name];
+        if(!c) return p.name;
+        const o=c.owner||c.name;
+        const infRatio=c.inf/Math.max(1,c.pop);
+        const warLine=c.atWar?`<div style="color:#ff9f1a;">⚔ 外战：与 ${c.warWith} 交战（约 ${c.warDaysLeft} 天）</div>`:'';
+        const cwLine=c.civilWar?`<div style="color:#ffd700;">⚑ 内战：第 ${c.cwDay} 天（叛军 ${Math.round(civilShare(c).bShare*100)}%）</div>`:'';
+        const occLine=(o!==c.name)?`<div style="color:#ffd700;">🏳 控制者：${o}</div>`:`<div style="color:#888;">控制者：${o}</div>`;
+        const borderLine=c.borders?`<div style="color:#66fcf1;">边境：开放</div>`:`<div style="color:#999;">边境：封锁</div>`;
+        const per=c.personality?.name||'未知';
+        const we = WEATHER_TYPES[c.weather.event] || WEATHER_TYPES.none;
+
+        return `
+          <div style="font-family:Roboto Mono; font-size:12px; line-height:1.45;">
+            <div style="font-weight:700;">${c.name}</div>
+            ${occLine}
+            <div style="color:#ffd700;">性格：${per}</div>
+            ${warLine}
+            ${cwLine}
+            <div style="color:#8bd3ff;">响应等级：${c.response}/3</div>
+            <div style="color:#c5c6c7;">天气：${we.icon} ${we.name}｜${c.weather.temp.toFixed(1)}℃｜剩余 ${c.weather.daysLeft||0} 天</div>
+            <div>人口：${formatNum(c.pop)}</div>
+            <div style="color:#ff003c;">当前感染：${formatNum(c.inf)}（${(infRatio*100).toFixed(2)}%）</div>
+            <div style="color:#666;">病毒死亡：${formatNum(c.dead)}</div>
+            <div style="color:#ff9f1a;">战争死亡：${formatNum(c.warDead)}</div>
+            ${borderLine}
+            <div style="color:#45f3ff;">点击打开省份面板</div>
+          </div>
+        `;
+      }
+    },
+    geo:{
+      map:'world',
+      roam:false,
+      itemStyle:{ areaColor:'#1f2833', borderColor:'#45a29e' },
+      emphasis:{ itemStyle:{ areaColor:'#c5c6c7' } }
+    },
+    visualMap:{ show:false, min:0, max:1, inRange:{ color:['#1f2833','#d63031','#000'] } },
+    series
+  }, {notMerge:true});
+}
+
+/* -------------------- UI -------------------- */
+function updateUI(){
+  document.getElementById('ui-date').innerText=currentDateStr();
+  document.getElementById('ui-dna').innerText=dna;
+  document.getElementById('ui-inf').innerText=formatNum(WORLD.infected);
+  document.getElementById('ui-dead').innerText=formatNum(WORLD.dead);
+  document.getElementById('ui-wardead').innerText=formatNum(WORLD.warDead);
+
+  const alive = Math.max(0, WORLD.pop - (WORLD.dead + WORLD.warDead));
+  document.getElementById('ui-pop').innerText=formatNum(WORLD.pop);
+  document.getElementById('ui-alive').innerText=formatNum(alive);
+
+  document.getElementById('cure-bar').style.width=Math.min(100,WORLD.cure)+'%';
+  document.getElementById('tension-bar').style.width=Math.min(100,WORLD.tension)+'%';
+  document.getElementById('un-bar').style.width=Math.min(100,WORLD.un)+'%';
+  document.getElementById('who-bar').style.width=Math.min(100,WORLD.who)+'%';
+  document.getElementById('rn-bar').style.width=Math.min(100,WORLD.rn)+'%';
+  document.getElementById('travel-bar').style.width=Math.round(WORLD.travel*100)+'%';
+
+  document.getElementById('ui-speed').innerText = (GAME.speed===0?'PAUSE':'x'+GAME.speed);
+}
+
+/* -------------------- 结局 -------------------- */
+function checkEndCondition(){
+  if (WORLD.cure>=100) return endGame(false,'解药研发完成，人类幸存。');
+  if (WORLD.pop - (WORLD.dead+WORLD.warDead) <= 0) return endGame(true,'人类已被彻底清除。');
+
+  let anyInf=false;
+  for (const n in WORLD.countries){ if (WORLD.countries[n].inf>0){ anyInf=true; break; } }
+  if (!anyInf && (WORLD.dead+WORLD.warDead)>0) return endGame(false,'病原体已绝迹，人类虽然受创但存活。');
+}
+function endGame(win,msg){
+  setSpeed(0);
+  GAME.state='END';
+  document.getElementById('end-screen').style.display='block';
+  document.getElementById('end-title').innerText=win?'VICTORY':'DEFEAT';
+  document.getElementById('end-title').style.color=win?'red':'#45f3ff';
+  document.getElementById('end-reason').innerText=msg;
+}
+
+/* -------------------- 主循环 -------------------- */
+function gameLoop(){
+  GAME.day++;
+
+  if (STATUS.infiltrateDays>0) STATUS.infiltrateDays--;
+  if (STATUS.mutateDays>0) STATUS.mutateDays--;
+
+  // 每天更新天气 + 视觉传播线TTL
+  updateWeather();
+  tickTravelViz();
+
+  let dailyNewInf=0, dailyNewDead=0;
+
+  // 1) 省份传播/死亡
+  for (const name in WORLD.countries){
+    const c=WORLD.countries[name];
+    if (c.pop<=0) continue;
+
+    for (const p of c.provinces){
+      const active = (p.inf>0 || p.dead>0 || c.atWar || c.civilWar);
+      if (!active) continue;
+
+      let resistance=0;
+
+      // 传统气候（耐寒/耐热）
+      if (c.lat>50 && !VIRUS.traits.has('cold')) resistance+=0.35;
+      if (c.lat<-50 && !VIRUS.traits.has('cold')) resistance+=0.35;
+      if (Math.abs(c.lat)<20 && !VIRUS.traits.has('heat')) resistance+=0.12;
+
+      // 动态天气额外阻力/促进
+      resistance += weatherResistance(c);
+
+      // 财富 & 医疗
+      resistance += p.wealth*0.35;
+
+      // 战乱减少医疗组织性
+      if (c.atWar || c.civilWar) resistance *= 0.78;
+
+      let responseFactor = clamp(1 - (c.response*0.12), 0.55, 1);
+      if (VIRUS.traits.has('lockdownResist')) responseFactor = Math.min(1, responseFactor + 0.10);
+
+      let urbanBoost=1;
+      if (VIRUS.traits.has('urban')) urbanBoost += Math.min(0.5, p.pop/15000000);
+
+      let latentBoost = VIRUS.traits.has('latent') ? 1.06 : 1.0;
+      let mutateBoost = (STATUS.mutateDays>0) ? 1.06 : 1.0;
+
+      let rate = (VIRUS.infectivity*0.05*urbanBoost*latentBoost*responseFactor*mutateBoost) / (1 + resistance);
+      if (!c.borders) rate *= 0.92;
+
+      let newInf = Math.ceil(p.inf * rate);
+      const healthy = p.pop - p.inf - p.dead - p.warDead;
+      if (newInf > healthy) newInf = healthy;
+      if (newInf < 0) newInf = 0;
+
+      let newDead = Math.ceil(p.inf * (VIRUS.lethality * 0.01));
+      if (newDead > p.inf) newDead = p.inf;
+      if (newDead < 0) newDead = 0;
+
+      p.inf += newInf - newDead;
+      p.dead += newDead;
+
+      if ((c.atWar || c.civilWar) && Math.random()<0.15 && p.inf>0){
+        p.inf += 1; newInf += 1;
+      }
+
+      dailyNewInf += newInf;
+      dailyNewDead += newDead;
+
+      if (p.inf/Math.max(1,p.pop) > 0.25) p.stability = Math.max(0, p.stability - 0.0006);
+    }
+
+    // 国内省份流动
+    if (c.provinces.length>=2 && c.inf>2000){
+      const intraChance=(c.civilWar?0.18:0.08) + Math.min(0.12, c.inf/2000000);
+      if (Math.random()<intraChance){
+        const from=pickWeighted(c.provinces, x=>x.inf+1);
+        const to=pickWeighted(c.provinces, x=>(x.pop-x.inf-x.dead-x.warDead)+1);
+        if (from && to && from!==to && to.inf<200) to.inf += 1;
+      }
+    }
+  }
+
+  recomputeAggregates();
+
+  // 2) 跨国传播（交通网络）
+  for (const name in WORLD.countries){
+    const c=WORLD.countries[name];
+    if (c.inf<=0) continue;
+
+    let canSpread = c.borders;
+    if (c.civilWar) canSpread = true;
+
+    if (canSpread && c.inf>1000){
+      const chance = baseCrossBorderChance(c);
+      if (Math.random() < chance){
+        spreadFromCountry(name);
+      }
+    }
+  }
+
+  // 3) 全局统计
+  WORLD.infected += dailyNewInf;
+  WORLD.dead += dailyNewDead;
+
+  // 4) DNA
+  const dnaChance=(dailyNewInf/1000000) + (VIRUS.severity*0.01);
+  if (Math.random()<dnaChance) spawnBubble('gold');
+
+  // 5) 紧张度变化
+  WORLD.tension = Math.max(0, WORLD.tension - 0.02);
+  if (VIRUS.traits.has('chaos')) WORLD.tension += 0.05;
+  if (VIRUS.traits.has('panic')) WORLD.tension += 0.03;
+  if (VIRUS.traits.has('supply')) WORLD.tension += 0.02;
+
+  // 天气也能推高紧张度（风暴季/极端季）
+  if (WORLD.weatherGlobal.stormIndex>0.08) WORLD.tension += 0.03;
+  if (WORLD.weatherGlobal.tempIndex>23 || WORLD.weatherGlobal.tempIndex<9) WORLD.tension += 0.02;
+
+  // 6) 战争触发
+  const warTrigger = 0.001 + (WORLD.tension/100)*0.01 + (VIRUS.traits.has('proxy')?0.002:0);
+  if (Math.random()<warTrigger) tryStartWar();
+
+  // 7) 战争tick
+  for (let i=WORLD.wars.length-1; i>=0; i--){
+    const w=WORLD.wars[i];
+    const A=WORLD.countries[w.a], B=WORLD.countries[w.b];
+    if (!A || !B){ WORLD.wars.splice(i,1); continue; }
+
+    w.daysLeft--;
+    A.warDaysLeft=w.daysLeft; B.warDaysLeft=w.daysLeft;
+
+    const intensity=1 + WORLD.tension/80;
+    const base=(A.pop+B.pop)*0.0000016;
+    const casualties=Math.ceil(base*intensity*(0.65+Math.random()));
+    const aLoss=Math.ceil(casualties*(0.45+Math.random()*0.1));
+    const bLoss=Math.max(0, casualties-aLoss);
+
+    applyWarCasualties(A,aLoss);
+    applyWarCasualties(B,bLoss);
+
+    A.stability=Math.max(0,A.stability-0.0022);
+    B.stability=Math.max(0,B.stability-0.0022);
+    A.wealth=Math.max(0,A.wealth-0.0007);
+    B.wealth=Math.max(0,B.wealth-0.0007);
+    A.borders=false; B.borders=false;
+
+    WORLD.tension += 0.15;
+
+    const annexBoost = VIRUS.traits.has('annex') ? 1.8 : 1.0;
+    const annexChance = (0.03 + WORLD.tension/400) * annexBoost;
+    if (B.stability<0.12 && Math.random()<annexChance) annexTerritory(w.a,w.b);
+    else if (A.stability<0.12 && Math.random()<annexChance) annexTerritory(w.b,w.a);
+
+    if (w.daysLeft<=0){
+      A.atWar=false; B.atWar=false;
+      A.warWith=null; B.warWith=null;
+      A.warDaysLeft=0; B.warDaysLeft=0;
+      addNews(`停火：${w.a} 与 ${w.b} 暂时结束交战。`);
+      WORLD.wars.splice(i,1);
+    }
+  }
+
+  // 8) 内战
+  civilWarTick();
+
+  // 9) 国家响应 / 机构 / 旅行
+  updateNationalResponse();
+  updateInstitutions();
+  updateTravelVolume();
+
+  // 10) 更多新闻事件
+  maybeRandomEvent();
+
+  // 11) 科研节点
+  spawnLabNode();
+  tickLabNodes();
+
+  WORLD.tension = Math.min(150, WORLD.tension);
+
+  // 12) 解药推进
+  let awareness =
+    (WORLD.infected/WORLD.pop)*50 +
+    (WORLD.dead/10000) +
+    (WORLD.warDead/12000) +
+    (VIRUS.severity*2);
+
+  awareness *= (1 - Math.min(0.45, VIRUS.stealth*0.08));
+  awareness = clamp(awareness,0,100);
+
+  let researchSpeed = (awareness*0.01) * (1 - WORLD.tension/150);
+
+  let instBoost = (WORLD.un*0.25 + WORLD.who*0.45 + WORLD.rn*0.55) / 100;
+  instBoost *= (1 - WORLD.tension/220);
+  if (STATUS.infiltrateDays>0) instBoost *= 0.68;
+
+  // 风暴季影响科研物流
+  if (WORLD.weatherGlobal.stormIndex>0.08) researchSpeed *= 0.94;
+
+  researchSpeed *= (1 + instBoost);
+
+  if (PATHOGEN.type==='bacteria' && VIRUS.traits.has('drug')) researchSpeed *= 0.5;
+  if (VIRUS.traits.has('cureStrike')) researchSpeed *= 0.7;
+
+  if (STATUS.mutateDays>0 && Math.random()<0.06){
+    WORLD.cure = Math.max(0, WORLD.cure - 1);
+  }
+
+  if (researchSpeed>0) WORLD.cure += researchSpeed*0.05;
+
+  // 13) 结局
+  checkEndCondition();
+
+  // 14) 渲染（地图每3天刷新）
+  updateUI();
+  if (GAME.day%3===0) renderMap();
+}
+
+/* -------------------- 启动/加载地图 -------------------- */
+window.onload=function(){
+  chart=echarts.init(document.getElementById('map'));
+  renderTypeList();
+  initEvoFilters();
+  updateEvoMenu();
+
+  fetch('https://raw.githubusercontent.com/apache/echarts-examples/gh-pages/public/data/asset/geo/world.json')
+    .then(res=>res.json())
+    .then(geoJson=>{
+      echarts.registerMap('world', geoJson);
+      GAME.mapLoaded=true;
+      document.getElementById('menu-status').innerText='System Ready. (Map Locked)';
+      initWorld(geoJson.features);
+      renderMap();
+      updateUI();
+    });
+};
+
+window.onresize=()=>{
+  if (chart) chart.resize();
+  for (const n of LAB_NODES){
+    if (!n.bubbleEl) continue;
+    const pos = labPixelForCountry(n.country);
+    n.bubbleEl.style.left = pos.x+'px';
+    n.bubbleEl.style.top  = pos.y+'px';
+  }
+  // 交通线会跟随chart自动缩放，无需额外处理
+};
+</script>
+</body>
+</html>
